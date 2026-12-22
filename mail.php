@@ -51,6 +51,15 @@ $category = isset($_POST['category']) ? trim(strip_tags($_POST['category'])) : '
 $allowed_categories = ['サンプル請求', 'お見積もり', 'デモ・製品説明のご依頼', '導入のご相談', 'その他'];
 if (!in_array($category, $allowed_categories, true)) { $category = ''; }
 
+// --- スパム判定 ---
+// 種別が無い送信はフォーム画面を通らない直接送信なので、記録せず完了ページへ
+if ($category === '') {
+    header('Location: ' . $thank_you);
+    exit;
+}
+// 本文に日本語（ひらがな・カタカナ・漢字）が無い送信は要確認扱い
+$is_suspect = !preg_match('/[\x{3040}-\x{30FF}\x{4E00}-\x{9FFF}\x{FF66}-\x{FF9F}]/u', $message);
+
 // --- バリデーション ---
 $errors = [];
 if ($name === '') {
@@ -89,7 +98,8 @@ $headers  = "From: RCX SALES <info@rcx-service.com>" . "\r\n";
 $headers .= "Reply-To: " . $name . " <" . $email . ">" . "\r\n";
 
 // --- 管理者宛メール送信 ---
-$result = mb_send_mail($to_email, $subject, $body, $headers);
+// 日本語を含まない送信は通知メール・自動返信を送らない（スプレッドシートには記録）
+$result = $is_suspect ? false : mb_send_mail($to_email, $subject, $body, $headers);
 
 // --- スプレッドシートに記録 ---
 postToSpreadsheet($gas_url, [
@@ -99,7 +109,7 @@ postToSpreadsheet($gas_url, [
     'name'    => $name,
     'email'   => $email,
     'phone'   => $phone,
-    'message' => ($category !== '' ? '【' . $category . '】' . "\n" : '') . $message,
+    'message' => ($is_suspect ? '【要確認:日本語なし】' : '') . ($category !== '' ? '【' . $category . '】' . "\n" : '') . $message,
     'category' => $category,
     'ip'      => $_SERVER['REMOTE_ADDR']
 ]);
